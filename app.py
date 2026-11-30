@@ -5,7 +5,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 from functools import wraps
-from flask import Flask, request, redirect, url_for, session, render_template_string, flash
+from flask import Flask, Response, request, redirect, url_for, session, render_template_string, flash
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -69,15 +69,6 @@ def current_user():
     return user
 
 
-def login_required(f):
-    @wraps(f)
-    def decorated(*args, **kwargs):
-        if not current_user():
-            return redirect(url_for("login"))
-        return f(*args, **kwargs)
-    return decorated
-
-
 def admin_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
@@ -137,15 +128,18 @@ def send_reset_email(to_email, reset_url):
 
 
 BASE_STYLE = """
+<meta name="google-site-verification" content="PErv6WmNRxOaUZ2qT_gZRTEe46_5Z9I5fLzvbokN2IE" />
+<meta name="description" content="BrightFX Risk Suite: Free forex lot size calculator, prop-firm consistency rule tracker, and live TradingView chart for traders.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1322'/%3E%3Crect x='2' y='2' width='60' height='60' rx='12' fill='none' stroke='%2338bdf8' stroke-width='4'/%3E%3Ctext x='32' y='41' font-family='Segoe UI,Arial,sans-serif' font-weight='800' font-size='24' fill='%2338bdf8' text-anchor='middle'%3EBFX%3C/text%3E%3C/svg%3E">
 <style>
   * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
   body { margin: 0; background: #070d19; color: #f8fafc; }
-  .topbar { max-width: 1120px; margin: 0 auto; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e293b; }
+  .topbar { max-width: 1120px; margin: 0 auto; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e293b; flex-wrap: wrap; gap: 10px; }
   .logo { font-size: 20px; font-weight: 800; color: #38bdf8; text-decoration: none; }
   .tagline { font-size: 13px; color: #94a3b8; margin-top: 2px; }
-  .nav-actions a { text-decoration: none; font-size: 13px; font-weight: 600; padding: 8px 14px; border-radius: 8px; margin-left: 8px; }
+  .nav-actions a { text-decoration: none; font-size: 13px; font-weight: 600; padding: 8px 14px; border-radius: 8px; margin-left: 8px; display: inline-block; }
   .btn-ghost { color: #cbd5e1; border: 1px solid #334155; }
+  .btn-primary-sm { background: #0ea5e9; color: #ffffff; border: 1px solid #0ea5e9; }
   .wrap { max-width: 1120px; margin: 22px auto; padding: 0 20px; display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 22px; }
   @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; } }
   .card { background: #111b2e; border: 1px solid #1e293b; border-radius: 14px; padding: 22px; }
@@ -168,8 +162,31 @@ BASE_STYLE = """
 """
 
 
+@app.route("/robots.txt")
+def robots_txt():
+    content = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Allow: /login\n"
+        "Allow: /register\n"
+        "Disallow: /admin\n"
+        "Sitemap: https://brightfx-risk-suite.onrender.com/sitemap.xml\n"
+    )
+    return Response(content, mimetype="text/plain")
+
+
+@app.route("/sitemap.xml")
+def sitemap_xml():
+    xml = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://brightfx-risk-suite.onrender.com/</loc></url>
+  <url><loc>https://brightfx-risk-suite.onrender.com/login</loc></url>
+  <url><loc>https://brightfx-risk-suite.onrender.com/register</loc></url>
+</urlset>"""
+    return Response(xml, mimetype="application/xml")
+
+
 @app.route("/", methods=["GET", "POST"])
-@login_required
 def home():
     user = current_user()
     result = None
@@ -215,34 +232,70 @@ def home():
                     "max_daily_profit": round(max_daily_profit, 2),
                 }
 
-                conn = get_db()
-                conn.execute(
-                    """INSERT INTO saved_setups
-                       (user_id, balance, risk_pct, stop_loss, lot_size, risk_usd, target_usd, max_daily_profit, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (
-                        user["id"],
-                        balance,
-                        risk_pct,
-                        stop_loss,
-                        result["lot_size"],
-                        result["risk_usd"],
-                        result["target_usd"],
-                        result["max_daily_profit"],
-                        datetime.now().strftime("%d %b %H:%M"),
-                    ),
-                )
-                conn.commit()
-                conn.close()
+                if user:
+                    conn = get_db()
+                    conn.execute(
+                        """INSERT INTO saved_setups
+                           (user_id, balance, risk_pct, stop_loss, lot_size, risk_usd, target_usd, max_daily_profit, created_at)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (
+                            user["id"],
+                            balance,
+                            risk_pct,
+                            stop_loss,
+                            result["lot_size"],
+                            result["risk_usd"],
+                            result["target_usd"],
+                            result["max_daily_profit"],
+                            datetime.now().strftime("%d %b %H:%M"),
+                        ),
+                    )
+                    conn.commit()
+                    conn.close()
         except ValueError:
             flash("Please enter valid numeric values.")
 
-    conn = get_db()
-    setups = conn.execute(
-        "SELECT * FROM saved_setups WHERE user_id = ? ORDER BY id DESC LIMIT 6",
-        (user["id"],),
-    ).fetchall()
-    conn.close()
+    setups = []
+    if user:
+        conn = get_db()
+        setups = conn.execute(
+            "SELECT * FROM saved_setups WHERE user_id = ? ORDER BY id DESC LIMIT 6",
+            (user["id"],),
+        ).fetchall()
+        conn.close()
+
+    if user:
+        nav_html = (
+            f"<span style='font-size:13px; color:#94a3b8;'>Welcome, <strong style='color:#f8fafc;'>{user['name']}</strong></span>"
+            f"<a href='/logout' class='btn-ghost'>Log out</a>"
+        )
+    else:
+        nav_html = (
+            "<a href='/login' class='btn-ghost'>Sign in</a>"
+            "<a href='/register' class='btn-primary-sm'>Create account</a>"
+        )
+
+    history_html = ""
+    if user:
+        rows = "".join(
+            f"<tr><td>{s['created_at']}</td><td>${s['balance']:,.0f}</td><td>{s['lot_size']}</td><td>${s['risk_usd']:,.0f}</td><td>${s['max_daily_profit']:,.0f}</td></tr>"
+            for s in setups
+        ) or "<tr><td colspan='5' style='color:#64748b;'>Run a calculation to log it here.</td></tr>"
+        history_html = f"""
+        <div style="margin-top:20px;">
+          <strong style="font-size:13px; color:#cbd5e1;">Recent Calculations</strong>
+          <table>
+            <thead><tr><th>Date</th><th>Bal</th><th>Lot</th><th>Risk</th><th>Max Day</th></tr></thead>
+            <tbody>{rows}</tbody>
+          </table>
+        </div>
+        """
+    else:
+        history_html = """
+        <p style="font-size:12px; color:#94a3b8; margin-top:16px;">
+          <a href="/register" style="color:#38bdf8;">Create a free account</a> to save your calculation history across sessions.
+        </p>
+        """
 
     return render_template_string(f"""
     <!doctype html>
@@ -259,8 +312,7 @@ def home():
           <div class="tagline">Calculate exact lot size and prop-firm consistency limits in seconds.</div>
         </div>
         <div class="nav-actions">
-          <span style="font-size:13px; color:#94a3b8;">Welcome, <strong style="color:#f8fafc;">{user['name']}</strong></span>
-          <a href="/logout" class="btn-ghost">Log out</a>
+          {nav_html}
         </div>
       </div>
 
@@ -336,15 +388,7 @@ def home():
             ''' if result else ''}
           </form>
 
-          <div style="margin-top:20px;">
-            <strong style="font-size:13px; color:#cbd5e1;">Recent Calculations</strong>
-            <table>
-              <thead><tr><th>Date</th><th>Bal</th><th>Lot</th><th>Risk</th><th>Max Day</th></tr></thead>
-              <tbody>
-                {"".join(f"<tr><td>{s['created_at']}</td><td>${s['balance']:,.0f}</td><td>{s['lot_size']}</td><td>${s['risk_usd']:,.0f}</td><td>${s['max_daily_profit']:,.0f}</td></tr>" for s in setups) or "<tr><td colspan='5' style='color:#64748b;'>Run a calculation to log it here.</td></tr>"}
-              </tbody>
-            </table>
-          </div>
+          {history_html}
         </div>
       </div>
 
@@ -385,7 +429,7 @@ def register():
     <div style="max-width:420px; margin:50px auto; padding:0 16px;">
       <div class="card">
         <h2 style="margin:0 0 6px; color:#38bdf8;">Create Account</h2>
-        <p style="margin:0 0 14px; font-size:13px; color:#94a3b8;">Sign up to access the BrightFX Risk Suite calculator and live chart.</p>
+        <p style="margin:0 0 14px; font-size:13px; color:#94a3b8;">Sign up to save your BrightFX Risk Suite calculations.</p>
         {{% with msgs = get_flashed_messages() %}}{{% for m in msgs %}}<div class="alert">{{{{ m }}}}</div>{{% endfor %}}{{% endwith %}}
         <form method="post">
           <label>Name or Trader Handle</label>
@@ -433,8 +477,8 @@ def login():
     <!doctype html><html><head><title>Sign In - BrightFX Risk Suite</title><meta name="viewport" content="width=device-width, initial-scale=1">{BASE_STYLE}</head><body>
     <div style="max-width:420px; margin:50px auto; padding:0 16px;">
       <div class="card">
-        <h2 style="margin:0 0 6px; color:#38bdf8;">Sign In Required</h2>
-        <p style="margin:0 0 14px; font-size:13px; color:#94a3b8;">Sign in to access BrightFX Risk Suite.</p>
+        <h2 style="margin:0 0 6px; color:#38bdf8;">Sign In</h2>
+        <p style="margin:0 0 14px; font-size:13px; color:#94a3b8;">Sign in to save setups on BrightFX Risk Suite.</p>
         {{% with msgs = get_flashed_messages() %}}{{% for m in msgs %}}<div class="alert">{{{{ m }}}}</div>{{% endfor %}}{{% endwith %}}
         <form method="post">
           <label>Email Address</label>
