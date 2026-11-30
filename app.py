@@ -12,10 +12,11 @@ from werkzeug.security import generate_password_hash, check_password_hash
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "brightfx-secret-key-2026")
 
-# Email settings via Brevo HTTPS API (works on Render Free tier)
+# Email & Admin settings from Render Environment Variables
 BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
 SMTP_USER = os.environ.get("SMTP_USER", "").strip()
 MAIL_FROM = os.environ.get("MAIL_FROM", SMTP_USER or "brightesr@gmail.com").strip()
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "").strip()
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "users.db")
 serializer = URLSafeTimedSerializer(app.secret_key)
@@ -73,6 +74,15 @@ def login_required(f):
     def decorated(*args, **kwargs):
         if not current_user():
             return redirect(url_for("login"))
+        return f(*args, **kwargs)
+    return decorated
+
+
+def admin_required(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if not session.get("is_admin"):
+            return redirect(url_for("admin_login"))
         return f(*args, **kwargs)
     return decorated
 
@@ -539,6 +549,135 @@ def reset_password(token):
     </script>
     </body></html>
     """)
+
+
+@app.route("/admin/login", methods=["GET", "POST"])
+def admin_login():
+    if request.method == "POST":
+        entered_pw = request.form.get("admin_password", "").strip()
+        if not ADMIN_PASSWORD:
+            flash("ADMIN_PASSWORD is not set in Render environment variables yet.")
+        elif entered_pw == ADMIN_PASSWORD:
+            session["is_admin"] = True
+            return redirect(url_for("admin_dashboard"))
+        else:
+            flash("Invalid admin password.")
+
+    return render_template_string(f"""
+    <!doctype html>
+    <html>
+    <head>
+      <title>Admin Sign In - BrightFX Risk Suite</title>
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      {BASE_STYLE}
+    </head>
+    <body>
+      <div style="max-width:420px; margin:60px auto; padding:0 16px;">
+        <div class="card">
+          <h2 style="margin:0 0 6px; color:#38bdf8;">Admin Access</h2>
+          <p style="margin:0 0 14px; font-size:13px; color:#94a3b8;">Enter the admin password to view registered users.</p>
+          {{% with msgs = get_flashed_messages() %}}
+            {{% for m in msgs %}}<div class="alert">{{{{ m }}}}</div>{{% endfor %}}
+          {{% endwith %}}
+          <form method="post">
+            <label>Admin Password</label>
+            <div style="position:relative;">
+              <input type="password" id="adminpw" name="admin_password" required>
+              <button type="button" onclick="togglePw('adminpw')" style="position:absolute; right:10px; top:10px; background:none; border:none; color:#38bdf8; cursor:pointer; font-size:12px;">Show</button>
+            </div>
+            <button class="btn-submit" type="submit">Unlock Dashboard</button>
+          </form>
+          <p style="font-size:13px; color:#94a3b8; margin-top:14px;"><a href="/login" style="color:#38bdf8;">← Back to User Sign In</a></p>
+        </div>
+      </div>
+      <script>
+        function togglePw(id) {{
+          const x = document.getElementById(id);
+          x.type = x.type === "password" ? "text" : "password";
+        }}
+      </script>
+    </body>
+    </html>
+    """)
+
+
+@app.route("/admin")
+@admin_required
+def admin_dashboard():
+    conn = get_db()
+    users = conn.execute("""
+        SELECT
+            u.id,
+            u.name,
+            u.email,
+            COUNT(s.id) AS total_setups
+        FROM users u
+        LEFT JOIN saved_setups s ON s.user_id = u.id
+        GROUP BY u.id, u.name, u.email
+        ORDER BY u.id DESC
+    """).fetchall()
+    conn.close()
+
+    rows_html = "".join(
+        f"<tr>"
+        f"<td>{u['id']}</td>"
+        f"<td>{u['name']}</td>"
+        f"<td>{u['email']}</td>"
+        f"<td>{u['total_setups']}</td>"
+        f"</tr>"
+        for u in users
+    ) or "<tr><td colspan='4' style='color:#64748b;'>No registered users yet.</td></tr>"
+
+    return render_template_string(f"""
+    <!doctype html>
+    <html>
+    <head>
+      <title>Admin Dashboard - BrightFX Risk Suite</title>
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      {BASE_STYLE}
+    </head>
+    <body>
+      <div class="topbar">
+        <div>
+          <a href="/admin" class="logo">BrightFX Admin</a>
+          <div class="tagline">Registered users overview ({len(users)} total)</div>
+        </div>
+        <div class="nav-actions">
+          <a href="/" class="btn-ghost">Calculator</a>
+          <a href="/admin/logout" class="btn-ghost">Lock Admin</a>
+        </div>
+      </div>
+
+      <div style="max-width:960px; margin:26px auto; padding:0 20px;">
+        <div class="card">
+          <div class="card-head">
+            <h2 style="margin:0; color:#38bdf8; font-size:20px;">Registered Users</h2>
+            <span style="font-size:12px; color:#94a3b8;">Password hashes hidden</span>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Name / Handle</th>
+                <th>Email</th>
+                <th>Saved Setups</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows_html}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </body>
+    </html>
+    """)
+
+
+@app.route("/admin/logout")
+def admin_logout():
+    session.pop("is_admin", None)
+    return redirect(url_for("admin_login"))
 
 
 @app.route("/logout")
