@@ -1,8 +1,9 @@
+import json
 import os
-import smtplib
 import sqlite3
+import urllib.error
+import urllib.request
 from datetime import datetime
-from email.message import EmailMessage
 from functools import wraps
 from flask import Flask, request, redirect, url_for, session, render_template_string, flash
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
@@ -11,12 +12,10 @@ from werkzeug.security import generate_password_hash, check_password_hash
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "brightfx-secret-key-2026")
 
-# Email settings (add these in Render Environment Variables)
-SMTP_HOST = os.environ.get("SMTP_HOST", "smtp.gmail.com")
-SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
-SMTP_USER = os.environ.get("SMTP_USER", "")
-SMTP_PASS = os.environ.get("SMTP_PASS", "")
-MAIL_FROM = os.environ.get("MAIL_FROM", SMTP_USER)
+# Email settings via Brevo HTTPS API (works on Render Free tier)
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
+SMTP_USER = os.environ.get("SMTP_USER", "").strip()
+MAIL_FROM = os.environ.get("MAIL_FROM", SMTP_USER or "brightesr@gmail.com").strip()
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "users.db")
 serializer = URLSafeTimedSerializer(app.secret_key)
@@ -79,25 +78,50 @@ def login_required(f):
 
 
 def send_reset_email(to_email, reset_url):
-    if not SMTP_USER or not SMTP_PASS:
-        return False, "SMTP email credentials are not configured on the server yet."
-    msg = EmailMessage()
-    msg["Subject"] = "Reset Your BrightFX Risk Suite Password"
-    msg["From"] = f"BrightFX Risk Suite <{MAIL_FROM}>"
-    msg["To"] = to_email
-    msg.set_content(
-        f"Hello,\n\n"
-        f"We received a request to reset your BrightFX Risk Suite password.\n"
-        f"Click the link below to set a new password (valid for 30 minutes):\n\n"
-        f"{reset_url}\n\n"
-        f"If you did not request this, you can safely ignore this email."
+    if not BREVO_API_KEY:
+        return False, "BREVO_API_KEY is not configured on the server yet."
+    if not MAIL_FROM:
+        return False, "Sender email is not configured."
+
+    payload = {
+        "sender": {"name": "BrightFX Risk Suite", "email": MAIL_FROM},
+        "to": [{"email": to_email}],
+        "subject": "Reset Your BrightFX Risk Suite Password",
+        "textContent": (
+            "Hello,\n\n"
+            "We received a request to reset your BrightFX Risk Suite password.\n"
+            "Click the link below to set a new password (valid for 30 minutes):\n\n"
+            f"{reset_url}\n\n"
+            "If you did not request this, you can safely ignore this email."
+        ),
+        "htmlContent": (
+            "<p>Hello,</p>"
+            "<p>We received a request to reset your BrightFX Risk Suite password.</p>"
+            "<p>Click the link below to set a new password (valid for 30 minutes):</p>"
+            f"<p><a href='{reset_url}'>{reset_url}</a></p>"
+            "<p>If you did not request this, you can safely ignore this email.</p>"
+        ),
+    }
+
+    req = urllib.request.Request(
+        "https://api.brevo.com/v3/smtp/email",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "accept": "application/json",
+            "api-key": BREVO_API_KEY,
+            "content-type": "application/json",
+        },
+        method="POST",
     )
+
     try:
-        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as server:
-            server.starttls()
-            server.login(SMTP_USER, SMTP_PASS)
-            server.send_message(msg)
-        return True, "Sent"
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            if resp.status in (200, 201, 202):
+                return True, "Sent"
+            return False, f"Brevo returned unexpected status {resp.status}"
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        return False, f"Brevo HTTP {exc.code}: {body}"
     except Exception as exc:
         return False, str(exc)
 
@@ -445,7 +469,6 @@ def forgot_password():
             if not ok:
                 flash(f"Email could not be sent yet: {err}")
                 return redirect(url_for("forgot_password"))
-        # Always show generic confirmation so attackers cannot enumerate registered emails
         flash("If that email is registered, a password reset link has been sent to your inbox (check spam too).")
         return redirect(url_for("login"))
 
