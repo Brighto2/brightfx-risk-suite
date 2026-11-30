@@ -137,6 +137,7 @@ def send_reset_email(to_email, reset_url):
 
 
 BASE_STYLE = """
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1322'/%3E%3Crect x='2' y='2' width='60' height='60' rx='12' fill='none' stroke='%2338bdf8' stroke-width='4'/%3E%3Ctext x='32' y='41' font-family='Segoe UI,Arial,sans-serif' font-weight='800' font-size='24' fill='%2338bdf8' text-anchor='middle'%3EBFX%3C/text%3E%3C/svg%3E">
 <style>
   * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
   body { margin: 0; background: #070d19; color: #f8fafc; }
