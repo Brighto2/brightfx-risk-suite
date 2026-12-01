@@ -2,7 +2,9 @@ import json
 import os
 import sqlite3
 from datetime import datetime, timezone, timedelta
-from flask import request, jsonify
+from flask import Flask, request, jsonify
+
+app = Flask(__name__)
 
 WAT = timezone(timedelta(hours=1))
 WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "brightfx-secret-2026")
@@ -38,14 +40,6 @@ init_signals_table()
 
 
 def evaluate_aplus_setup(data: dict) -> tuple[int, str, float, list[str]]:
-    """
-    Scores incoming Break & Retest / Breaker Block ('BB') and
-    Smart Money Concepts ('SMC') setups.
-    - Minimum R:R floor: 2.5R (below 2.5R is rejected)
-    - A+ R:R sweet spot: 3.0R+ (or runner_mode=True / take_profit=0)
-    - A+ approval threshold: score >= 75/100
-    Returns: (score, verdict, rr, reasons)
-    """
     setup_type = str(data.get("model", "BB")).upper()
     if setup_type not in ("BB", "SMC"):
         setup_type = "BB"
@@ -62,7 +56,6 @@ def evaluate_aplus_setup(data: dict) -> tuple[int, str, float, list[str]]:
     if risk_dist <= 0:
         return 0, "REJECTED_INVALID_SL", 0.0, ["Stop-loss distance cannot be zero"]
 
-    # 1. R:R check (2.5R minimum gate, 3.0R+ full A+ points)
     if runner_mode:
         rr = 999.0
         score += 25
@@ -79,7 +72,6 @@ def evaluate_aplus_setup(data: dict) -> tuple[int, str, float, list[str]]:
             score += 15
             reasons.append(f"Valid R:R of {rr}R (+15)")
 
-    # 2. Retest freshness (avoid stale over-tested zones)
     retest_count = int(data.get("retest_count", 1))
     if retest_count == 1:
         score += 25
@@ -92,7 +84,6 @@ def evaluate_aplus_setup(data: dict) -> tuple[int, str, float, list[str]]:
     else:
         reasons.append("No retest confirmed yet (+0)")
 
-    # 3. Displacement / Structure break quality for BB and SMC
     displacement = float(data.get("displacement_score", 0.65))
     if displacement >= 0.65:
         score += 25
@@ -103,7 +94,6 @@ def evaluate_aplus_setup(data: dict) -> tuple[int, str, float, list[str]]:
     else:
         reasons.append(f"Weak {setup_type} displacement ({displacement}) (+0)")
 
-    # 4. Active session window (London 08:00-11:30 or NY 13:30-17:30 WAT)
     now_wat = datetime.now(WAT)
     hhmm = now_wat.hour * 100 + now_wat.minute
     in_london = 800 <= hhmm <= 1130
@@ -118,6 +108,16 @@ def evaluate_aplus_setup(data: dict) -> tuple[int, str, float, list[str]]:
 
     verdict = "A_PLUS_APPROVED" if score >= 75 else "SKIPPED"
     return score, verdict, rr, reasons
+
+
+@app.route("/", methods=["GET"])
+def home():
+    return jsonify({
+        "ok": True,
+        "service": "BrightFX Risk Suite",
+        "modes": ["BB", "SMC"],
+        "status": "online"
+    }), 200
 
 
 @app.route("/webhook/signal", methods=["POST"])
@@ -211,3 +211,8 @@ def ack_demo_signal(signal_id: int):
     conn.close()
 
     return jsonify({"ok": True, "signal_id": signal_id, "status": new_status}), 200
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port, debug=True)
