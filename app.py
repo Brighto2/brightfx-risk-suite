@@ -22,6 +22,10 @@ WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "brightfx-secret-2026").strip(
 DB_PATH = os.path.join(os.path.dirname(__file__), "users.db")
 serializer = URLSafeTimedSerializer(app.secret_key)
 
+FAVICON_LINK = """
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230ea5e9'/%3E%3Cpath d='M18 42L29 30L36 37L47 22M47 22H38M47 22V31' stroke='%23ffffff' stroke-width='5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
+"""
+
 
 def get_db():
     conn = sqlite3.connect(DB_PATH)
@@ -144,7 +148,6 @@ def grade_setup(data):
 
     verdict = "A_PLUS_APPROVED" if score >= 70 and rr >= 3.0 else "REVIEW_ONLY"
 
-    # Estimate pips from price distance (JPY pairs use 0.01 per pip, metals/indices use 0.10, majors use 0.0001)
     if "JPY" in symbol:
         pips = risk_dist / 0.01
     elif "XAU" in symbol or "GOLD" in symbol:
@@ -473,6 +476,7 @@ def home():
     <head>
       <title>BrightFX Risk Suite — Prop-Firm Position Size & Consistency Calculator</title>
       <meta name="viewport" content="width=device-width, initial-scale=1">
+      {FAVICON_LINK}
       {BASE_STYLE}
     </head>
     <body>
@@ -604,7 +608,7 @@ def register():
             conn.close()
 
     return render_template_string(f"""
-    <!doctype html><html><head><title>Sign Up - BrightFX Risk Suite</title><meta name="viewport" content="width=device-width, initial-scale=1">{BASE_STYLE}</head><body>
+    <!doctype html><html><head><title>Sign Up - BrightFX Risk Suite</title><meta name="viewport" content="width=device-width, initial-scale=1">{FAVICON_LINK}{BASE_STYLE}</head><body>
     <div style="max-width:420px; margin:50px auto; padding:0 16px;">
       <div class="card">
         <h2 style="margin:0 0 6px; color:#38bdf8;">Create Account</h2>
@@ -653,7 +657,7 @@ def login():
         flash("Invalid email or password.")
 
     return render_template_string(f"""
-    <!doctype html><html><head><title>Sign In - BrightFX Risk Suite</title><meta name="viewport" content="width=device-width, initial-scale=1">{BASE_STYLE}</head><body>
+    <!doctype html><html><head><title>Sign In - BrightFX Risk Suite</title><meta name="viewport" content="width=device-width, initial-scale=1">{FAVICON_LINK}{BASE_STYLE}</head><body>
     <div style="max-width:420px; margin:50px auto; padding:0 16px;">
       <div class="card">
         <h2 style="margin:0 0 6px; color:#38bdf8;">Sign In Required</h2>
@@ -707,7 +711,7 @@ def forgot_password():
         return redirect(url_for("login"))
 
     return render_template_string(f"""
-    <!doctype html><html><head><title>Forgot Password - BrightFX Risk Suite</title><meta name="viewport" content="width=device-width, initial-scale=1">{BASE_STYLE}</head><body>
+    <!doctype html><html><head><title>Forgot Password - BrightFX Risk Suite</title><meta name="viewport" content="width=device-width, initial-scale=1">{FAVICON_LINK}{BASE_STYLE}</head><body>
     <div style="max-width:420px; margin:50px auto; padding:0 16px;">
       <div class="card">
         <h2 style="margin:0 0 6px; color:#38bdf8;">Forgot Password</h2>
@@ -749,7 +753,7 @@ def reset_password(token):
         return redirect(url_for("login"))
 
     return render_template_string(f"""
-    <!doctype html><html><head><title>Set New Password - BrightFX Risk Suite</title><meta name="viewport" content="width=device-width, initial-scale=1">{BASE_STYLE}</head><body>
+    <!doctype html><html><head><title>Set New Password - BrightFX Risk Suite</title><meta name="viewport" content="width=device-width, initial-scale=1">{FAVICON_LINK}{BASE_STYLE}</head><body>
     <div style="max-width:420px; margin:50px auto; padding:0 16px;">
       <div class="card">
         <h2 style="margin:0 0 6px; color:#38bdf8;">Set New Password</h2>
@@ -793,6 +797,7 @@ def admin_login():
     <head>
       <title>Admin Sign In - BrightFX Risk Suite</title>
       <meta name="viewport" content="width=device-width, initial-scale=1">
+      {FAVICON_LINK}
       {BASE_STYLE}
     </head>
     <body>
@@ -858,6 +863,7 @@ def admin_dashboard():
     <head>
       <title>Admin Dashboard - BrightFX Risk Suite</title>
       <meta name="viewport" content="width=device-width, initial-scale=1">
+      {FAVICON_LINK}
       {BASE_STYLE}
     </head>
     <body>
